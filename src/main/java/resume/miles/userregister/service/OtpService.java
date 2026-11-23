@@ -31,10 +31,21 @@ public class OtpService {
         return true;
      }
 
-      public UserDto checkAndVerify(Long id,Integer otp){
-        UserEntity doc =  doctorRepository.findById(id).orElseThrow(()->new RuntimeException("Id not found "+id));
-        UserDto data = UserMapper.toDto(doc);
-        return data;
+     @Transactional
+      public UserDto checkAndVerify(Long id, Integer otp) {
+        UserEntity doc = doctorRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        if (doc.getOtp() == null || !doc.getOtp().equals(otp)) {
+            throw new RuntimeException("Invalid OTP. Please enter the correct 6-digit code.");
+        }
+
+        if (doc.getOtpExpire() == null || LocalDateTime.now().isAfter(doc.getOtpExpire())) {
+            throw new RuntimeException("OTP has expired. Please request a new OTP.");
+        }
+
+        doctorRepository.updateOtp(id, null, null);
+        return UserMapper.toDto(doc);
      }
 
      @Transactional

@@ -1,5 +1,6 @@
 package resume.miles.userregister.controller;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.http.ResponseEntity;
@@ -123,13 +124,15 @@ public class UserRegisterController {
 
             try{
                 Map<String, Object> data = doctorService.register(mobile.get("mobile"));
-                return ResponseEntity.status(200).body(Map.of(
-                    "message",data.get("message"),
-                    "id",data.get("id"),
-                    "otp",data.get("otp"),
-                    "statusCode",200,
-                    "status",true
-                ));
+                Map<String, Object> responseBody = new LinkedHashMap<>();
+                responseBody.put("message", data.get("message"));
+                responseBody.put("id", data.get("id"));
+                if (data.get("otp") != null) {
+                    responseBody.put("otp", data.get("otp"));
+                }
+                responseBody.put("statusCode", 200);
+                responseBody.put("status", true);
+                return ResponseEntity.status(200).body(responseBody);
             }catch(Exception e){
                 return ResponseEntity.status(400).body(Map.of(
                     "message",e.getMessage(),
@@ -151,14 +154,15 @@ public class UserRegisterController {
                 ));
             }
             try{ 
-                otpService.check(id.get("id"));
-                Integer otp = otpService.otpGenerate(id.get("id"));
-                return ResponseEntity.status(200).body(Map.of(
-                    "message","Otp send",
-                    "otp",otp,
-                    "statusCode",200,
-                    "status",true
-                ));
+                Map<String, Object> data = doctorService.resendOtp(id.get("id"));
+                Map<String, Object> responseBody = new LinkedHashMap<>();
+                responseBody.put("message", data.get("message"));
+                if (data.get("otp") != null) {
+                    responseBody.put("otp", data.get("otp"));
+                }
+                responseBody.put("statusCode", 200);
+                responseBody.put("status", true);
+                return ResponseEntity.status(200).body(responseBody);
             }catch(RuntimeException e){
                     return ResponseEntity.status(422).body(Map.of(
                         "message",e.getMessage(),
@@ -199,7 +203,7 @@ public class UserRegisterController {
                 UserDto data = otpService.checkAndVerify(id.get("id"),otpint);
                 String token = jwtUtills.generateUserToken(data);
                 return ResponseEntity.status(200).body(Map.of(
-                    "message","Otp send",
+                    "message","OTP verified successfully",
                     "statusCode",200,
                     "status",true,
                     "token",token

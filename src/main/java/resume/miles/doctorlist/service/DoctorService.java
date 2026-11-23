@@ -431,12 +431,18 @@ public class DoctorService {
         List<DoctorPackageDTO.PackageDTO> packages = new ArrayList<>();
         List<ContractTypeEntity> contractTypes = contractTypeRepository.findByStatus(1);
         
+        String doctorDisplayName = doctorRepository.findById(doctorId).map(d -> {
+            String fullName = ((d.getFirstName() != null ? d.getFirstName() : "") + " " + (d.getLastName() != null ? d.getLastName() : "")).trim();
+            if (fullName.isEmpty()) return "Doctor";
+            return fullName.toLowerCase().startsWith("dr") ? fullName : "Dr. " + fullName;
+        }).orElse("Doctor");
+
         for (ContractTypeEntity type : contractTypes) {
             double basePrice = type.getName().toLowerCase().contains("video") ? videoPrice : voicePrice;
             packages.add(DoctorPackageDTO.PackageDTO.builder()
                 .typeId(type.getId())
                 .typeName(type.getName())
-                .description(type.getName() + " with Therapist")
+                .description(type.getName() + " with " + doctorDisplayName)
                 .basePrice(basePrice)
                 .pricePerMin(duration > 0 ? basePrice / duration : 0)
                 .standardDuration(duration)

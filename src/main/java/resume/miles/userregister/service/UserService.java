@@ -1,6 +1,8 @@
 package resume.miles.userregister.service;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +23,9 @@ public class UserService {
      private final FileService fileService;
      private final Msg91Service msg91Service;
      private final EmailService emailService;
+
+     @Value("${msg.otp.return-in-response:false}")
+     private boolean returnOtpInResponse;
 
      
 
@@ -91,13 +96,29 @@ public class UserService {
         });
         Long id = doctorData.getId();
         Integer otp = otpService.otpGenerate(id);
-         msg91Service.sendCustomOtp(mobile, otp);
-           
-        return Map.of(
-            "id",id,
-            "otp",otp,
-            "message","Otp send"
-        );
+        msg91Service.sendCustomOtp(mobile, otp);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", id);
+        result.put("message", "Otp send");
+        if (returnOtpInResponse || Boolean.TRUE.equals(doctorData.getIsTester())) {
+            result.put("otp", otp);
+        }
+        return result;
+     }
+
+     public Map<String, Object> resendOtp(Long id) {
+        UserEntity user = doctorRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Id not found " + id));
+        Integer otp = otpService.otpGenerate(id);
+        msg91Service.sendCustomOtp(user.getMobile(), otp);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("message", "Otp send");
+        if (returnOtpInResponse || Boolean.TRUE.equals(user.getIsTester())) {
+            result.put("otp", otp);
+        }
+        return result;
      }
 
      @Transactional

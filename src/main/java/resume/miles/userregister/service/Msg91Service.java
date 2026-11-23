@@ -17,9 +17,25 @@ public class Msg91Service {
     @Value("${msg.otp.auth-key}")
     private String msg91AuthKey;
 
+    private String formatMobileWithCountryCode(String mobile) {
+        if (mobile == null) {
+            return "";
+        }
+        String digits = mobile.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) {
+            return "91" + digits;
+        }
+        if (digits.length() == 11 && digits.startsWith("0")) {
+            return "91" + digits.substring(1);
+        }
+        return digits;
+    }
+
     public void sendCustomOtp(String mobile, Integer otp) {
         try {
             RestTemplate restTemplate = new RestTemplate();
+
+            String formattedMobile = formatMobileWithCountryCode(mobile);
 
             // Use the flow/transactional SMS endpoint
             String url = "https://control.msg91.com/api/v5/flow/";
@@ -31,7 +47,7 @@ public class Msg91Service {
             // Pass mobile with country code and var1 for the template
             String requestBody = String.format(
                     "{\"template_id\":\"%s\",\"short_url\":\"0\",\"recipients\":[{\"mobiles\":\"%s\",\"var1\":\"%s\"}]}",
-                    msg91TemplateId, mobile, otp
+                    msg91TemplateId, formattedMobile, otp
             );
 
             System.out.println("MSG91 Request Body: " + requestBody);
