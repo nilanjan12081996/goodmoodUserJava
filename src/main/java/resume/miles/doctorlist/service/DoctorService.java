@@ -613,6 +613,18 @@ public class DoctorService {
         return response;
     }
 
+    private String formatDoctorSpecializations(DoctorEntity doctor) {
+        if (doctor == null || doctor.getDoctorSpecializations() == null || doctor.getDoctorSpecializations().isEmpty()) {
+            return "Therapist";
+        }
+        String joined = doctor.getDoctorSpecializations().stream()
+                .map(ds -> ds.getSpecialization() != null ? ds.getSpecialization().getName() : null)
+                .filter(name -> name != null && !name.isBlank())
+                .distinct()
+                .collect(Collectors.joining(", "));
+        return joined.isEmpty() ? "Therapist" : joined;
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Object> getUserAppointments(Long userId, boolean upcoming, int page, int size) {
         LocalDate today = LocalDate.now();
@@ -634,9 +646,7 @@ public class DoctorService {
             DoctorEntity doctor = doctorRepository.findById(appt.getDoctorId()).orElse(null);
             String docName = doctor != null ? doctor.getFirstName() + " " + doctor.getLastName() : "Unknown Doctor";
             String docAvatar = doctor != null ? doctor.getAvatar() : null;
-            String spec = (doctor != null && doctor.getDoctorSpecializations() != null && !doctor.getDoctorSpecializations().isEmpty()) 
-                ? doctor.getDoctorSpecializations().iterator().next().getSpecialization().getName() 
-                : "Therapist";
+            String spec = formatDoctorSpecializations(doctor);
 
             return UserAppointmentDTO.builder()
                 .id(appt.getId())
@@ -669,9 +679,7 @@ public class DoctorService {
             DoctorEntity doctor = doctorRepository.findById(appt.getDoctorId()).orElse(null);
             String docName = doctor != null ? doctor.getFirstName() + " " + doctor.getLastName() : "Unknown Doctor";
             String docAvatar = doctor != null ? doctor.getAvatar() : null;
-            String spec = (doctor != null && doctor.getDoctorSpecializations() != null && !doctor.getDoctorSpecializations().isEmpty()) 
-                ? doctor.getDoctorSpecializations().iterator().next().getSpecialization().getName() 
-                : "Therapist";
+            String spec = formatDoctorSpecializations(doctor);
 
             return UserAppointmentDTO.builder()
                 .id(appt.getId())

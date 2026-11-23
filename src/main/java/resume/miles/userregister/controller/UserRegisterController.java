@@ -48,6 +48,7 @@ public class UserRegisterController {
             "maintenance", isBlocked,
             "rawMaintenanceMode", maintenance,
             "isTester", isTester,
+            "title", maintenance ? systemSettingService.getMaintenanceTitle() : "",
             "message", maintenance ? systemSettingService.getMaintenanceMessage() : "Service operational",
             "status", true,
             "statusCode", 200
@@ -113,6 +114,7 @@ public class UserRegisterController {
                 boolean isTester = systemSettingService.isTesterMobile(mobileNumber.trim());
                 if (!isTester) {
                     return ResponseEntity.status(503).body(Map.of(
+                        "title", systemSettingService.getMaintenanceTitle(),
                         "message", systemSettingService.getMaintenanceMessage(),
                         "maintenance", true,
                         "isTester", false,

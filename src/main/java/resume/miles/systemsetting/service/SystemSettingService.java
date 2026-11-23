@@ -14,6 +14,7 @@ public class SystemSettingService {
 
     public static final String KEY_CUSTOMER_APP_MAINTENANCE = "customer_app_maintenance";
     public static final String KEY_MAINTENANCE_MESSAGE = "maintenance_message";
+    public static final String KEY_MAINTENANCE_TITLE = "maintenance_title";
 
     private final SystemSettingRepository settingRepository;
     private final UserRepository userRepository;
@@ -33,6 +34,13 @@ public class SystemSettingService {
         return settingRepository.findBySettingKey(KEY_MAINTENANCE_MESSAGE)
                 .map(SystemSettingEntity::getSettingValue)
                 .orElse("Good Mood is currently under scheduled maintenance. Please check back shortly.");
+    }
+
+    public String getMaintenanceTitle() {
+        return settingRepository.findBySettingKey(KEY_MAINTENANCE_TITLE)
+                .map(SystemSettingEntity::getSettingValue)
+                .filter(v -> !v.trim().isEmpty())
+                .orElse("Under Maintenance");
     }
 
     @Transactional
