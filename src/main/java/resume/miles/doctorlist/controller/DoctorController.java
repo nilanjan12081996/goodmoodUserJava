@@ -29,7 +29,7 @@ import java.util.LinkedHashMap;
 @RestController
 @RequestMapping("/api/doctors")
 public class DoctorController {
-    
+
     private final DoctorService doctorService;
 
     public DoctorController(DoctorService doctorService) {
@@ -41,16 +41,14 @@ public class DoctorController {
         try {
             List<DoctorListDTO> doctors = doctorService.getAllDoctors(supportId);
             return ResponseEntity.status(200).body(Map.of(
-                "data", doctors,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", doctors,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -62,16 +60,14 @@ public class DoctorController {
         try {
             Map<String, Object> responseData = doctorService.getUserAppointments(userDetails.getId(), true, page, size);
             return ResponseEntity.ok(Map.of(
-                "data", responseData,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", responseData,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -81,18 +77,17 @@ public class DoctorController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
         try {
-            Map<String, Object> responseData = doctorService.getUserAppointments(userDetails.getId(), false, page, size);
+            Map<String, Object> responseData = doctorService.getUserAppointments(userDetails.getId(), false, page,
+                    size);
             return ResponseEntity.ok(Map.of(
-                "data", responseData,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", responseData,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -101,16 +96,14 @@ public class DoctorController {
         try {
             List<UserAppointmentDTO> appointments = doctorService.getAllUserAppointments(userDetails.getId());
             return ResponseEntity.ok(Map.of(
-                "data", appointments,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", appointments,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -119,22 +112,19 @@ public class DoctorController {
         try {
             DoctorDetailsDTO doctorDetails = doctorService.getDoctorDetails(id);
             return ResponseEntity.status(200).body(Map.of(
-                "data", doctorDetails,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", doctorDetails,
+                    "statusCode", 200,
+                    "status", true));
         } catch (RuntimeException e) {
             return ResponseEntity.status(404).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 404,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 404,
+                    "status", false));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -143,16 +133,14 @@ public class DoctorController {
         try {
             List<DoctorAvailabilityDTO> availability = doctorService.getDoctorAvailability(id);
             return ResponseEntity.status(200).body(Map.of(
-                "data", availability,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", availability,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -161,16 +149,14 @@ public class DoctorController {
         try {
             List<DoctorReviewDTO> reviews = doctorService.getDoctorReviews(id);
             return ResponseEntity.status(200).body(Map.of(
-                "data", reviews,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", reviews,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -181,20 +167,18 @@ public class DoctorController {
         try {
             // Set the userId from the authenticated token principal
             dto.setUserId(userDetails.getId());
-            
+
             doctorService.addDoctorReview(dto, userDetails.getId());
             return ResponseEntity.status(201).body(Map.of(
-                "message", "Review added successfully",
-                "statusCode", 201,
-                "status", true
-            ));
+                    "message", "Review added successfully",
+                    "statusCode", 201,
+                    "status", true));
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage() != null ? e.getMessage() : "Unknown error",
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage() != null ? e.getMessage() : "Unknown error",
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -205,22 +189,19 @@ public class DoctorController {
         try {
             DoctorPackageDTO packages = doctorService.getDoctorPackages(id, supportId);
             return ResponseEntity.status(200).body(Map.of(
-                "data", packages,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", packages,
+                    "statusCode", 200,
+                    "status", true));
         } catch (RuntimeException e) {
             return ResponseEntity.status(404).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 404,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 404,
+                    "status", false));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -231,7 +212,7 @@ public class DoctorController {
         try {
             dto.setUserId(userDetails.getId());
             Map<String, Object> result = doctorService.bookAppointment(dto);
-            
+
             boolean success = (boolean) result.get("success");
             int statusCode = success ? 201 : 400;
 
@@ -256,16 +237,14 @@ public class DoctorController {
         try {
             AppointmentDetailsDTO details = doctorService.getAppointmentDetails(id);
             return ResponseEntity.status(200).body(Map.of(
-                "data", details,
-                "statusCode", 200,
-                "status", true
-            ));
+                    "data", details,
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 
@@ -274,16 +253,32 @@ public class DoctorController {
         try {
             doctorService.completeAppointment(id);
             return ResponseEntity.ok(Map.of(
-                "message", "Appointment marked as complete",
-                "statusCode", 200,
-                "status", true
-            ));
+                    "message", "Appointment marked as complete",
+                    "statusCode", 200,
+                    "status", true));
         } catch (Exception e) {
             return ResponseEntity.status(400).body(Map.of(
-                "message", e.getMessage(),
-                "statusCode", 400,
-                "status", false
-            ));
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
+        }
+    }
+
+    @PostMapping("/appointments/{id}/cancel-pending")
+    public ResponseEntity<?> cancelPendingAppointment(
+            @PathVariable Long id,
+            @AuthenticationPrincipal JwtUserDetails userDetails) {
+        try {
+            doctorService.cancelPendingAppointment(id, userDetails.getId());
+            return ResponseEntity.ok(Map.of(
+                    "message", "Pending appointment cancelled",
+                    "statusCode", 200,
+                    "status", true));
+        } catch (Exception e) {
+            return ResponseEntity.status(400).body(Map.of(
+                    "message", e.getMessage(),
+                    "statusCode", 400,
+                    "status", false));
         }
     }
 }

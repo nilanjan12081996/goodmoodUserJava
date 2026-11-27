@@ -137,6 +137,36 @@ public class DoctorService {
 //            })
 //            .collect(Collectors.toList());
 //    }
+    private DoctorServiceEntity resolveServiceMapping(DoctorEntity doctor, Long supportId) {
+        if (doctor == null || doctor.getDoctorServices() == null || doctor.getDoctorServices().isEmpty()) {
+            return null;
+        }
+        if (supportId != null) {
+            DoctorServiceEntity exactMatch = doctor.getDoctorServices().stream()
+                    .filter(s -> s.getSupportCategoryId() != null && s.getSupportCategoryId().equals(supportId))
+                    .findFirst()
+                    .orElse(null);
+            if (exactMatch != null) {
+                return exactMatch;
+            }
+
+            Long parentId = supportCategoryRepository.findById(supportId)
+                    .map(SupportCategoryEntity::getParentId)
+                    .filter(pid -> pid != null && pid > 0)
+                    .orElse(null);
+            if (parentId != null) {
+                DoctorServiceEntity parentMatch = doctor.getDoctorServices().stream()
+                        .filter(s -> s.getSupportCategoryId() != null && s.getSupportCategoryId().equals(parentId))
+                        .findFirst()
+                        .orElse(null);
+                if (parentMatch != null) {
+                    return parentMatch;
+                }
+            }
+        }
+        return doctor.getDoctorServices().stream().findFirst().orElse(null);
+    }
+
     @Transactional(readOnly = true)
     public List<DoctorListDTO> getAllDoctors(Long supportId) {
         Specification<DoctorEntity> spec = Specification.where(DoctorSpecification.isActiveDoctor());
@@ -157,19 +187,7 @@ public class DoctorService {
 
         return doctorRepository.findAll(spec).stream()
                 .map(doctor -> {
-                    DoctorServiceEntity serviceMapping = null;
-                    if (supportId != null) {
-                        serviceMapping = doctor.getDoctorServices().stream()
-                                .filter(s -> s.getSupportCategoryId().equals(supportId))
-                                .findFirst()
-                                .orElse(null);
-                    }
-
-                    // If supportId not provided or no mapping found for that supportId,
-                    // fall back to first service mapping available
-                    if (serviceMapping == null && !doctor.getDoctorServices().isEmpty()) {
-                        serviceMapping = doctor.getDoctorServices().iterator().next();
-                    }
+                    DoctorServiceEntity serviceMapping = resolveServiceMapping(doctor, supportId);
 
                     return DoctorListDTO.builder()
                             .id(doctor.getId())
@@ -398,17 +416,7 @@ public class DoctorService {
                 .formattedLabel(standardSlotMinutes + " minutes")
                 .build());
 
-        DoctorServiceEntity serviceMapping = null;
-        if (supportId != null) {
-            serviceMapping = doctor.getDoctorServices().stream()
-                    .filter(s -> s.getSupportCategoryId().equals(supportId))
-                    .findFirst()
-                    .orElse(null);
-        }
-
-        if (serviceMapping == null && !doctor.getDoctorServices().isEmpty()) {
-            serviceMapping = doctor.getDoctorServices().iterator().next();
-        }
+        DoctorServiceEntity serviceMapping = resolveServiceMapping(doctor, supportId);
 
         double videoPrice = 0;
         double voicePrice = 0;
@@ -547,6 +555,44 @@ public class DoctorService {
             }
         }
 
+        // Reuse this user's existing pending-payment (status = 0L) draft for the same doctor, date & time if present
+        List<DoctorAppointmentEntity> pendingDrafts = doctorAppointmentRepository.findByUserIdAndDateAndStatus(dto.getUserId(), dto.getDate(), 0L);
+        for (DoctorAppointmentEntity pending : pendingDrafts) {
+            if (pending.getDoctorId().equals(dto.getDoctorId()) && pending.getTimeonly().equals(startTime)) {
+                pending.setTimeSlot(dto.getTimeSlot());
+                pending.setCalltype(dto.getCalltype());
+                pending.setSupportId(dto.getSupportId());
+                doctorAppointmentRepository.save(pending);
+
+                appointmentPatientRepository.findByAppointmentId(pending.getId()).ifPresentOrElse(
+                        patient -> {
+                            patient.setBookingFor(dto.getBookingFor());
+                            patient.setGender(dto.getGender());
+                            patient.setAge(dto.getAge());
+                            patient.setProblem(dto.getProblem());
+                            appointmentPatientRepository.save(patient);
+                        },
+                        () -> appointmentPatientRepository.save(AppointmentPatientEntity.builder()
+                                .appointmentId(pending.getId())
+                                .bookingFor(dto.getBookingFor())
+                                .gender(dto.getGender())
+                                .age(dto.getAge())
+                                .problem(dto.getProblem())
+                                .build())
+                );
+
+                Map<String, Object> response = new LinkedHashMap<>();
+                response.put("success", true);
+                response.put("message", "Appointment slot prepared for payment");
+                response.put("data", Map.of(
+                    "id", pending.getId(),
+                    "appointmentId", pending.getId()
+                ));
+                return response;
+            }
+        }
+
+        // Save with status = 0L (Pending Payment); status becomes 1L only after payment verification succeeds
         DoctorAppointmentEntity appointment = DoctorAppointmentEntity.builder()
                 .doctorId(dto.getDoctorId())
                 .userId(dto.getUserId())
@@ -555,7 +601,7 @@ public class DoctorService {
                 .timeonly(dto.getTimeonly())
                 .calltype(dto.getCalltype())
                 .supportId(dto.getSupportId())
-                .status(1L)
+                .status(0L)
                 .reserve(0L)
                 .build();
         
@@ -570,47 +616,39 @@ public class DoctorService {
                 .problem(dto.getProblem())
                 .build();
         appointmentPatientRepository.save(patient);
-        
-        // Send Push Notifications
-        try {
-            doctorRepository.findById(dto.getDoctorId()).ifPresent(doctor -> {
-                if (doctor.getFcmToken() != null && !doctor.getFcmToken().trim().isEmpty()) {
-                    fcmService.sendPushNotification(
-                            doctor.getFcmToken(),
-                            "New Appointment Booked",
-                            "You have a new appointment scheduled on " + dto.getDate() + " at " + dto.getTimeonly()
-                    );
-                }
-            });
-
-            userRepository.findById(dto.getUserId()).ifPresent(user -> {
-                if (user.getFcmToken() != null && !user.getFcmToken().trim().isEmpty()) {
-                    fcmService.sendPushNotification(
-                            user.getFcmToken(),
-                            "Appointment Confirmed",
-                            "Your appointment is confirmed for " + dto.getDate() + " at " + dto.getTimeonly()
-                    );
-                }
-            });
-        } catch (Exception e) {
-            System.err.println("Failed to send push notification: " + e.getMessage());
-        }
-
-        // Send Professional Branded Confirmation Emails to Patient & Doctor
-        try {
-            appointmentEmailService.sendAppointmentConfirmationEmailsAsync(appointment.getId());
-        } catch (Exception e) {
-            System.err.println("Failed to trigger appointment confirmation emails: " + e.getMessage());
-        }
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("success", true);
-        response.put("message", "Appointment booked successfully");
+        response.put("message", "Appointment slot prepared for payment");
         response.put("data", Map.of(
             "id", appointment.getId(),
             "appointmentId", appointment.getId()
         ));
         return response;
+    }
+
+    @Transactional
+    public void cancelPendingAppointment(Long appointmentId, Long userId) {
+        if (appointmentId == null || userId == null) return;
+        DoctorAppointmentEntity appointment = doctorAppointmentRepository.findById(appointmentId).orElse(null);
+        if (appointment == null || !appointment.getUserId().equals(userId)) {
+            return;
+        }
+        // Only clean up unpaid pending-payment appointments (status == 0L)
+        if (appointment.getStatus() == null || appointment.getStatus() == 0L) {
+            List<resume.miles.payment.entity.TransactionEntity> txns = transactionRepository.findByAppointmentId(appointmentId);
+            boolean hasPaidTxn = txns.stream().anyMatch(t ->
+                    "SUCCESS".equalsIgnoreCase(t.getTransactionStatus()) || (t.getIsPaid() != null && t.getIsPaid() == 1));
+            if (hasPaidTxn) {
+                return;
+            }
+            if (!txns.isEmpty()) {
+                transactionRepository.deleteAll(txns);
+            }
+            appointmentPatientRepository.findByAppointmentId(appointmentId)
+                    .ifPresent(appointmentPatientRepository::delete);
+            doctorAppointmentRepository.delete(appointment);
+        }
     }
 
     private String formatDoctorSpecializations(DoctorEntity doctor) {
@@ -743,17 +781,7 @@ public class DoctorService {
         Integer exp = (doctor.getDoctorAbout() != null) ? doctor.getDoctorAbout().getExp() : 0;
         
         // Package Info
-        DoctorServiceEntity service = null;
-        if (appt.getSupportId() != null) {
-            service = doctor.getDoctorServices().stream()
-                    .filter(s -> s.getSupportCategoryId().equals(appt.getSupportId()))
-                    .findFirst()
-                    .orElse(null);
-        }
-        
-        if (service == null) {
-            service = doctor.getDoctorServices().stream().findFirst().orElse(null);
-        }
+        DoctorServiceEntity service = resolveServiceMapping(doctor, appt.getSupportId());
 
         String callCategory = "Consultation";
         Double price = 0.0;

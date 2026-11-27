@@ -8,10 +8,15 @@ import lombok.RequiredArgsConstructor;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import resume.miles.config.firebase.FcmService;
 import resume.miles.doctorlist.entity.AppointmentPatientEntity;
+import resume.miles.doctorlist.entity.DoctorAppointmentEntity;
 import resume.miles.doctorlist.repository.AppointmentPatientRepository;
 import resume.miles.doctorlist.repository.DoctorAppointmentRepository;
+import resume.miles.doctorlist.repository.DoctorRepository;
+import resume.miles.userregister.repository.UserRepository;
 import resume.miles.payment.dto.CreadDto;
 import org.springframework.data.jpa.domain.Specification;
 import resume.miles.payment.dto.*;
@@ -36,6 +41,9 @@ public class TransactionService {
 
     private final AppointmentPatientRepository appointmentPatientRepository;
     private final DoctorAppointmentRepository doctorAppointmentRepository;
+    private final DoctorRepository doctorRepository;
+    private final UserRepository userRepository;
+    private final FcmService fcmService;
     private final resume.miles.doctorlist.service.AppointmentEmailService appointmentEmailService;
 
     @Value("${razorpay.key.id}")
@@ -101,6 +109,7 @@ public class TransactionService {
 
         return dto;
     }
+    @Transactional
     public TransactionDto verifyPayment(PaymentVerificationDto verificationDto) throws Exception {
 
 
@@ -124,7 +133,41 @@ public class TransactionService {
             return TransactionMapper.toDto(transaction);
         }
         transaction.setTransactionStatus("SUCCESS");
+        transaction.setIsPaid(1);
         transaction.setTransactionCode(verificationDto.getRazorpayPaymentId());
+
+        // Confirm the appointment only after payment verification succeeds
+        DoctorAppointmentEntity appointment = doctorAppointmentRepository
+                .findById(verificationDto.getAppointmentId())
+                .orElse(null);
+        if (appointment != null) {
+            appointment.setStatus(1L);
+            doctorAppointmentRepository.save(appointment);
+
+            try {
+                doctorRepository.findById(appointment.getDoctorId()).ifPresent(doctor -> {
+                    if (doctor.getFcmToken() != null && !doctor.getFcmToken().trim().isEmpty()) {
+                        fcmService.sendPushNotification(
+                                doctor.getFcmToken(),
+                                "New Appointment Booked",
+                                "You have a new appointment scheduled on " + appointment.getDate() + " at " + appointment.getTimeonly()
+                        );
+                    }
+                });
+
+                userRepository.findById(appointment.getUserId()).ifPresent(user -> {
+                    if (user.getFcmToken() != null && !user.getFcmToken().trim().isEmpty()) {
+                        fcmService.sendPushNotification(
+                                user.getFcmToken(),
+                                "Appointment Confirmed",
+                                "Your appointment is confirmed for " + appointment.getDate() + " at " + appointment.getTimeonly()
+                        );
+                    }
+                });
+            } catch (Exception e) {
+                System.err.println("Failed to send push notification on verifyPayment: " + e.getMessage());
+            }
+        }
         
         try {
             appointmentEmailService.sendAppointmentConfirmationEmailsAsync(verificationDto.getAppointmentId());
