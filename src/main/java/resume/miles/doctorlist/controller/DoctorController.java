@@ -21,6 +21,7 @@ import resume.miles.doctorlist.dto.UserAppointmentDTO;
 import resume.miles.doctorlist.dto.AppointmentDetailsDTO;
 import resume.miles.doctorlist.service.DoctorService;
 import resume.miles.config.JwtUserDetails;
+import resume.miles.systemsetting.service.SystemSettingService;
 
 import java.util.List;
 import java.util.Map;
@@ -31,15 +32,25 @@ import java.util.LinkedHashMap;
 public class DoctorController {
 
     private final DoctorService doctorService;
+    private final SystemSettingService systemSettingService;
 
-    public DoctorController(DoctorService doctorService) {
+    public DoctorController(DoctorService doctorService, SystemSettingService systemSettingService) {
         this.doctorService = doctorService;
+        this.systemSettingService = systemSettingService;
+    }
+
+    private boolean isTesterRequest(JwtUserDetails userDetails) {
+        return userDetails != null
+                && userDetails.getId() != null
+                && systemSettingService.isTesterUserId(userDetails.getId());
     }
 
     @GetMapping("/list")
-    public ResponseEntity<?> getAllDoctors(@RequestParam(required = false) Long supportId) {
+    public ResponseEntity<?> getAllDoctors(
+            @RequestParam(required = false) Long supportId,
+            @AuthenticationPrincipal JwtUserDetails userDetails) {
         try {
-            List<DoctorListDTO> doctors = doctorService.getAllDoctors(supportId);
+            List<DoctorListDTO> doctors = doctorService.getAllDoctors(supportId, isTesterRequest(userDetails));
             return ResponseEntity.status(200).body(Map.of(
                     "data", doctors,
                     "statusCode", 200,
@@ -108,9 +119,11 @@ public class DoctorController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<?> getDoctorDetails(@PathVariable Long id) {
+    public ResponseEntity<?> getDoctorDetails(
+            @PathVariable Long id,
+            @AuthenticationPrincipal JwtUserDetails userDetails) {
         try {
-            DoctorDetailsDTO doctorDetails = doctorService.getDoctorDetails(id);
+            DoctorDetailsDTO doctorDetails = doctorService.getDoctorDetails(id, isTesterRequest(userDetails));
             return ResponseEntity.status(200).body(Map.of(
                     "data", doctorDetails,
                     "statusCode", 200,
@@ -129,9 +142,11 @@ public class DoctorController {
     }
 
     @GetMapping("/availability/{id}")
-    public ResponseEntity<?> getDoctorAvailability(@PathVariable Long id) {
+    public ResponseEntity<?> getDoctorAvailability(
+            @PathVariable Long id,
+            @AuthenticationPrincipal JwtUserDetails userDetails) {
         try {
-            List<DoctorAvailabilityDTO> availability = doctorService.getDoctorAvailability(id);
+            List<DoctorAvailabilityDTO> availability = doctorService.getDoctorAvailability(id, isTesterRequest(userDetails));
             return ResponseEntity.status(200).body(Map.of(
                     "data", availability,
                     "statusCode", 200,
@@ -185,9 +200,10 @@ public class DoctorController {
     @GetMapping("/packages/{id}")
     public ResponseEntity<?> getDoctorPackages(
             @PathVariable Long id,
-            @RequestParam(required = false) Long supportId) {
+            @RequestParam(required = false) Long supportId,
+            @AuthenticationPrincipal JwtUserDetails userDetails) {
         try {
-            DoctorPackageDTO packages = doctorService.getDoctorPackages(id, supportId);
+            DoctorPackageDTO packages = doctorService.getDoctorPackages(id, supportId, isTesterRequest(userDetails));
             return ResponseEntity.status(200).body(Map.of(
                     "data", packages,
                     "statusCode", 200,

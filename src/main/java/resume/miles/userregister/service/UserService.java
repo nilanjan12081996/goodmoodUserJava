@@ -96,7 +96,9 @@ public class UserService {
         });
         Long id = doctorData.getId();
         Integer otp = otpService.otpGenerate(id);
-        msg91Service.sendCustomOtp(mobile, otp);
+        if (!Boolean.TRUE.equals(doctorData.getIsTester())) {
+            msg91Service.sendCustomOtp(mobile, otp);
+        }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", id);
@@ -111,7 +113,9 @@ public class UserService {
         UserEntity user = doctorRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Id not found " + id));
         Integer otp = otpService.otpGenerate(id);
-        msg91Service.sendCustomOtp(user.getMobile(), otp);
+        if (!Boolean.TRUE.equals(user.getIsTester())) {
+            msg91Service.sendCustomOtp(user.getMobile(), otp);
+        }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("message", "Otp send");
@@ -177,7 +181,9 @@ public class UserService {
          doctorRepository.save(doc);
 
          Integer otp = otpService.generateEmailOtp(doctorId);
-         emailService.sendOtpEmail(email, otp);
+         if (!Boolean.TRUE.equals(doc.getIsTester())) {
+             emailService.sendOtpEmail(email, otp);
+         }
          return "OTP sent successfully to your email.";
      }
 

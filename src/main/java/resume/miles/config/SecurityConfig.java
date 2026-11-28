@@ -37,6 +37,7 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/user/register/set-user-tester").hasRole("ADMIN")
                         .requestMatchers(
                             "/api/auth/register",
                             "/api/auth/login",

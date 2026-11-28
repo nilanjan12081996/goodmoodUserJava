@@ -6,6 +6,10 @@ import resume.miles.doctorlist.entity.DoctorEntity;
 public class DoctorSpecification {
 
     public static Specification<DoctorEntity> isActiveDoctor() {
+        return isActiveDoctor(false);
+    }
+
+    public static Specification<DoctorEntity> isActiveDoctor(boolean includeTesters) {
         return (root, query, cb) -> {
             if (query.getResultType() != Long.class && query.getResultType() != long.class) {
                 root.fetch("doctorAbout", jakarta.persistence.criteria.JoinType.LEFT);
@@ -14,9 +18,16 @@ public class DoctorSpecification {
                 root.fetch("doctorEducations", jakarta.persistence.criteria.JoinType.LEFT);
                 root.fetch("doctorServices", jakarta.persistence.criteria.JoinType.LEFT);
             }
+            if (includeTesters) {
+                return cb.and(
+                    cb.equal(root.get("status"), 1),
+                    cb.equal(root.get("adminStatus"), 1)
+                );
+            }
             return cb.and(
                 cb.equal(root.get("status"), 1),
-                cb.equal(root.get("adminStatus"), 1)
+                cb.equal(root.get("adminStatus"), 1),
+                cb.or(cb.isNull(root.get("isTester")), cb.isFalse(root.get("isTester")))
             );
         };
     }

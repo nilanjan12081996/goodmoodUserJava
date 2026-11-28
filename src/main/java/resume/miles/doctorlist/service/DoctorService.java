@@ -137,12 +137,21 @@ public class DoctorService {
 //            })
 //            .collect(Collectors.toList());
 //    }
+    private boolean hasValidServicePrice(DoctorServiceEntity s) {
+        if (s == null) return false;
+        if (s.getStatus() != null && s.getStatus() == 0) return false;
+        double video = s.getVideoCallPrice() != null ? s.getVideoCallPrice() : 0.0;
+        double voice = s.getVoiceCallPrice() != null ? s.getVoiceCallPrice() : 0.0;
+        return video > 0.0 || voice > 0.0;
+    }
+
     private DoctorServiceEntity resolveServiceMapping(DoctorEntity doctor, Long supportId) {
         if (doctor == null || doctor.getDoctorServices() == null || doctor.getDoctorServices().isEmpty()) {
             return null;
         }
         if (supportId != null) {
             DoctorServiceEntity exactMatch = doctor.getDoctorServices().stream()
+                    .filter(this::hasValidServicePrice)
                     .filter(s -> s.getSupportCategoryId() != null && s.getSupportCategoryId().equals(supportId))
                     .findFirst()
                     .orElse(null);
@@ -156,6 +165,7 @@ public class DoctorService {
                     .orElse(null);
             if (parentId != null) {
                 DoctorServiceEntity parentMatch = doctor.getDoctorServices().stream()
+                        .filter(this::hasValidServicePrice)
                         .filter(s -> s.getSupportCategoryId() != null && s.getSupportCategoryId().equals(parentId))
                         .findFirst()
                         .orElse(null);
@@ -163,13 +173,23 @@ public class DoctorService {
                     return parentMatch;
                 }
             }
+            // Do not fall back to another category's pricing when supportId is explicitly requested
+            return null;
         }
-        return doctor.getDoctorServices().stream().findFirst().orElse(null);
+        return doctor.getDoctorServices().stream()
+                .filter(this::hasValidServicePrice)
+                .findFirst()
+                .orElse(null);
     }
 
     @Transactional(readOnly = true)
     public List<DoctorListDTO> getAllDoctors(Long supportId) {
-        Specification<DoctorEntity> spec = Specification.where(DoctorSpecification.isActiveDoctor());
+        return getAllDoctors(supportId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DoctorListDTO> getAllDoctors(Long supportId, boolean includeTesters) {
+        Specification<DoctorEntity> spec = Specification.where(DoctorSpecification.isActiveDoctor(includeTesters));
 
         if (supportId != null) {
             spec = spec.and(DoctorSpecification.hasSupportId(supportId));
@@ -188,6 +208,17 @@ public class DoctorService {
         return doctorRepository.findAll(spec).stream()
                 .map(doctor -> {
                     DoctorServiceEntity serviceMapping = resolveServiceMapping(doctor, supportId);
+                    if (!hasValidServicePrice(serviceMapping)) {
+                        // Never expose a doctor without valid (> ₹0) pricing in customer listings
+                        return null;
+                    }
+
+                    Double videoPrice = serviceMapping.getVideoCallPrice() != null && serviceMapping.getVideoCallPrice() > 0
+                            ? serviceMapping.getVideoCallPrice()
+                            : null;
+                    Double voicePrice = serviceMapping.getVoiceCallPrice() != null && serviceMapping.getVoiceCallPrice() > 0
+                            ? serviceMapping.getVoiceCallPrice()
+                            : null;
 
                     return DoctorListDTO.builder()
                             .id(doctor.getId())
@@ -200,21 +231,35 @@ public class DoctorService {
                                     .map(s -> s.getSpecialization().getName())
                                     .collect(Collectors.toList()))
                             .rating(ratingsMap.get(doctor.getId()))
-                            .videoCallPrice(serviceMapping != null ? serviceMapping.getVideoCallPrice() : null)
-                            .voiceCallPrice(serviceMapping != null ? serviceMapping.getVoiceCallPrice() : null)
+                            .videoCallPrice(videoPrice)
+                            .voiceCallPrice(voicePrice)
                             .build();
                 })
+                .filter(Objects::nonNull)
                 .collect(Collectors.toList());
     }
     @Transactional(readOnly = true)
     public DoctorDetailsDTO getDoctorDetails(Long id) {
+        return getDoctorDetails(id, false);
+    }
+
+    @Transactional(readOnly = true)
+    public DoctorDetailsDTO getDoctorDetails(Long id, boolean includeTesters) {
         DoctorEntity doctor = doctorRepository.findActiveDoctorByIdWithDetails(id);
-        if (doctor == null) throw new RuntimeException("Doctor not found");
+        if (doctor == null || (!includeTesters && Boolean.TRUE.equals(doctor.getIsTester()))) {
+            throw new RuntimeException("Doctor not found");
+        }
 
         Double avgRating = doctorReviewRepository.findAverageRatingByDoctorId(id);
         Integer reviewsCount = doctorReviewRepository.countActiveReviewsByDoctorId(id);
 
-        DoctorServiceEntity serviceMapping = doctor.getDoctorServices().stream().findFirst().orElse(null);
+        DoctorServiceEntity serviceMapping = resolveServiceMapping(doctor, null);
+        Double videoPrice = (serviceMapping != null && serviceMapping.getVideoCallPrice() != null && serviceMapping.getVideoCallPrice() > 0)
+                ? serviceMapping.getVideoCallPrice()
+                : null;
+        Double voicePrice = (serviceMapping != null && serviceMapping.getVoiceCallPrice() != null && serviceMapping.getVoiceCallPrice() > 0)
+                ? serviceMapping.getVoiceCallPrice()
+                : null;
 
         return DoctorDetailsDTO.builder()
                 .id(doctor.getId())
@@ -243,8 +288,8 @@ public class DoctorService {
                         })
                         .filter(s -> !s.isEmpty())
                         .collect(Collectors.toList()))
-                .videoCallPrice(serviceMapping != null ? serviceMapping.getVideoCallPrice() : null)
-                .voiceCallPrice(serviceMapping != null ? serviceMapping.getVoiceCallPrice() : null)
+                .videoCallPrice(videoPrice)
+                .voiceCallPrice(voicePrice)
                 .reviews(reviewsCount)
                 .rating(avgRating)
                 .build();
@@ -252,6 +297,17 @@ public class DoctorService {
 
     @Transactional(readOnly = true)
     public List<DoctorAvailabilityDTO> getDoctorAvailability(Long doctorId) {
+        return getDoctorAvailability(doctorId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DoctorAvailabilityDTO> getDoctorAvailability(Long doctorId, boolean includeTesters) {
+        if (!includeTesters) {
+            DoctorEntity doctor = doctorRepository.findById(doctorId).orElse(null);
+            if (doctor != null && Boolean.TRUE.equals(doctor.getIsTester())) {
+                return Collections.emptyList();
+            }
+        }
         List<DoctorTimeslotEntity> timeslots = doctorTimeslotRepository.findActiveTimeslotsByDoctorIdWithDays(doctorId);
         Map<Long, DoctorAvailabilityDTO> availabilityMap = new LinkedHashMap<>();
         DateTimeFormatter timeFormatter = DateTimeFormatter.ofPattern("h:mm a");
@@ -400,8 +456,15 @@ public class DoctorService {
 
     @Transactional(readOnly = true)
     public DoctorPackageDTO getDoctorPackages(Long doctorId, Long supportId) {
+        return getDoctorPackages(doctorId, supportId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public DoctorPackageDTO getDoctorPackages(Long doctorId, Long supportId, boolean includeTesters) {
         DoctorEntity doctor = doctorRepository.findActiveDoctorByIdWithDetails(doctorId);
-        if (doctor == null) throw new RuntimeException("Doctor not found");
+        if (doctor == null || (!includeTesters && Boolean.TRUE.equals(doctor.getIsTester()))) {
+            throw new RuntimeException("Doctor not found");
+        }
 
         int standardSlotMinutes = 60;
         List<DoctorSlotTimingEntity> timings = doctorSlotTimingRepository.findAll();
@@ -423,8 +486,8 @@ public class DoctorService {
         int duration = standardSlotMinutes;
 
         if (serviceMapping != null) {
-            videoPrice = serviceMapping.getVideoCallPrice();
-            voicePrice = serviceMapping.getVoiceCallPrice();
+            videoPrice = serviceMapping.getVideoCallPrice() != null ? serviceMapping.getVideoCallPrice() : 0.0;
+            voicePrice = serviceMapping.getVoiceCallPrice() != null ? serviceMapping.getVoiceCallPrice() : 0.0;
             if (serviceMapping.getDuration() != null && serviceMapping.getDuration() > 0) {
                 duration = serviceMapping.getDuration();
                 durations.clear();
@@ -447,6 +510,9 @@ public class DoctorService {
 
         for (ContractTypeEntity type : contractTypes) {
             double basePrice = type.getName().toLowerCase().contains("video") ? videoPrice : voicePrice;
+            if (basePrice <= 0.0) {
+                continue;
+            }
             packages.add(DoctorPackageDTO.PackageDTO.builder()
                 .typeId(type.getId())
                 .typeName(type.getName())
@@ -466,6 +532,34 @@ public class DoctorService {
 
     @Transactional
     public Map<String, Object> bookAppointment(BookAppointmentDTO dto) {
+        DoctorEntity doctor = doctorRepository.findActiveDoctorByIdWithDetails(dto.getDoctorId());
+        if (doctor == null) {
+            Map<String, Object> err = new LinkedHashMap<>();
+            err.put("success", false);
+            err.put("message", "This expert is currently unavailable.");
+            return err;
+        }
+
+        DoctorServiceEntity serviceMapping = resolveServiceMapping(doctor, dto.getSupportId());
+        Double requiredPrice = null;
+        if (serviceMapping != null) {
+            if (dto.getCalltype() != null && dto.getCalltype() == 1L) {
+                requiredPrice = serviceMapping.getVideoCallPrice();
+            } else if (dto.getCalltype() != null) {
+                requiredPrice = serviceMapping.getVoiceCallPrice();
+            } else {
+                double vp = serviceMapping.getVideoCallPrice() != null ? serviceMapping.getVideoCallPrice() : 0.0;
+                double ap = serviceMapping.getVoiceCallPrice() != null ? serviceMapping.getVoiceCallPrice() : 0.0;
+                requiredPrice = Math.max(vp, ap);
+            }
+        }
+        if (serviceMapping == null || requiredPrice == null || requiredPrice <= 0.0) {
+            Map<String, Object> err = new LinkedHashMap<>();
+            err.put("success", false);
+            err.put("message", "This expert has not configured consultation pricing yet and cannot be booked right now.");
+            return err;
+        }
+
         int slotDuration = 60;
         List<DoctorSlotTimingEntity> timings = doctorSlotTimingRepository.findAll();
         if (!timings.isEmpty() && timings.get(0).getSlotTime() != null) {

@@ -66,7 +66,53 @@ public class PaymentSchemaInitializer {
 
         ensureCallEventsTable();
 
+        ensureColumn("users", "is_tester", "TINYINT(1) NOT NULL DEFAULT 0");
+        ensureColumn("doctors", "is_tester", "TINYINT(1) NOT NULL DEFAULT 0");
+        ensureGooglePlayTestUser();
+
         syncRazorpayKeysToSystemSettingsIfMissing();
+    }
+
+    private void ensureGooglePlayTestUser() {
+        final String testMobile = "9999900001";
+        final String testEmail = "playtest.user@goodmood.solutions";
+        final String testUsername = "playtest_user";
+        try {
+            Integer existingByMobile = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE mobile = ?",
+                    Integer.class,
+                    testMobile
+            );
+            if (existingByMobile != null && existingByMobile > 0) {
+                jdbcTemplate.update(
+                        "UPDATE users SET is_tester = 1, status = 1, is_deleted = 0 WHERE mobile = ?",
+                        testMobile
+                );
+                return;
+            }
+            Integer existingByEmail = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE email = ?",
+                    Integer.class,
+                    testEmail
+            );
+            String emailToUse = (existingByEmail != null && existingByEmail > 0) ? null : testEmail;
+            Integer existingByUsername = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE username = ?",
+                    Integer.class,
+                    testUsername
+            );
+            String usernameToUse = (existingByUsername != null && existingByUsername > 0)
+                    ? ("goodmood_" + testMobile)
+                    : testUsername;
+            jdbcTemplate.update(
+                    "INSERT INTO users (f_name, l_name, username, email, mobile, email_verified, status, is_deleted, is_tester, created_at, updated_at) " +
+                            "VALUES (?, ?, ?, ?, ?, 1, 1, 0, 1, NOW(), NOW())",
+                    "Google", "Reviewer", usernameToUse, emailToUse, testMobile
+            );
+            log.info("Seeded default Google Play test user account: {}", testMobile);
+        } catch (Exception e) {
+            log.warn("Could not ensure Google Play test user account: {}", e.getMessage());
+        }
     }
 
     private void ensureCallEventsTable() {

@@ -29,6 +29,7 @@ import resume.miles.payment.specification.TransactionSpecification;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -58,27 +59,75 @@ public class TransactionService {
 
     public TransactionDto createRazorpayIntent(TransactionDetailsDto detailsDto) throws RazorpayException {
 
-        Optional<TransactionEntity> existingPendingTxn = transactionRepository
-                .findFirstByAppointmentIdAndTransactionStatus(detailsDto.getAppointmentId(), "PENDING");
-        
         Long apptId = detailsDto.getAppointmentId();
+        DoctorAppointmentEntity appt = (apptId != null)
+                ? doctorAppointmentRepository.findById(apptId).orElse(null)
+                : null;
         boolean exists = (apptId != null) && (
-                doctorAppointmentRepository.existsById(apptId)
+                appt != null
                 || appointmentPatientRepository.findByAppointmentId(apptId).isPresent()
                 || appointmentPatientRepository.existsById(apptId)
         );
         if (!exists) {
             throw new RuntimeException("Appointment Not Found");
         }
-        if (existingPendingTxn.isPresent()) {
 
-            return fristSave(existingPendingTxn.get());
+        BigDecimal orderPrice = detailsDto.getPrice();
+        if (orderPrice == null || orderPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RuntimeException("Invalid consultation fee. Booking with ₹0 is not allowed.");
+        }
+
+        // Authoritative backend guard: ensure doctor has an active service (> ₹0) configured
+        if (appt != null && appt.getDoctorId() != null) {
+            String priceColumn = (appt.getCalltype() != null && appt.getCalltype() == 1L)
+                    ? "video_call_price"
+                    : "voice_call_price";
+            List<BigDecimal> configuredPrices = Collections.emptyList();
+
+            if (appt.getSupportId() != null) {
+                configuredPrices = jdbcTemplate.queryForList(
+                        "SELECT " + priceColumn + " FROM doctor_services WHERE doctor_id = ? AND status = 1 AND suport_category_id = ? AND " + priceColumn + " > 0 ORDER BY id ASC LIMIT 1",
+                        BigDecimal.class,
+                        appt.getDoctorId(),
+                        appt.getSupportId()
+                );
+                if (configuredPrices.isEmpty()) {
+                    configuredPrices = jdbcTemplate.queryForList(
+                            "SELECT ds." + priceColumn + " FROM doctor_services ds JOIN supportcategories sc ON sc.id = ? WHERE ds.doctor_id = ? AND ds.status = 1 AND ds.suport_category_id = sc.parent_id AND ds." + priceColumn + " > 0 ORDER BY ds.id ASC LIMIT 1",
+                            BigDecimal.class,
+                            appt.getSupportId(),
+                            appt.getDoctorId()
+                    );
+                }
+            } else {
+                configuredPrices = jdbcTemplate.queryForList(
+                        "SELECT " + priceColumn + " FROM doctor_services WHERE doctor_id = ? AND status = 1 AND " + priceColumn + " > 0 ORDER BY id ASC LIMIT 1",
+                        BigDecimal.class,
+                        appt.getDoctorId()
+                );
+            }
+
+            if (configuredPrices.isEmpty() || configuredPrices.get(0) == null || configuredPrices.get(0).compareTo(BigDecimal.ZERO) <= 0) {
+                throw new RuntimeException("This expert has not configured consultation pricing yet.");
+            }
+            orderPrice = configuredPrices.get(0);
+        }
+
+        Optional<TransactionEntity> existingPendingTxn = transactionRepository
+                .findFirstByAppointmentIdAndTransactionStatus(detailsDto.getAppointmentId(), "PENDING");
+        if (existingPendingTxn.isPresent()) {
+            TransactionEntity existing = existingPendingTxn.get();
+            if (existing.getTransactionPrice() != null
+                    && existing.getTransactionPrice().compareTo(BigDecimal.ZERO) > 0
+                    && existing.getTransactionPrice().compareTo(orderPrice) == 0) {
+                return fristSave(existing);
+            }
         }
 
         RazorpayClient razorpay = new RazorpayClient(razorpayKeyId, razorpayKeySecret);
 
         JSONObject orderRequest = new JSONObject();
-        BigDecimal amountInPaise = detailsDto.getPrice().multiply(new BigDecimal("100"));
+        BigDecimal amountInPaise = orderPrice.multiply(new BigDecimal("100"));
         orderRequest.put("amount", amountInPaise.intValue());
         orderRequest.put("currency", "INR");
         orderRequest.put("receipt", "txn_" + System.currentTimeMillis());
@@ -88,7 +137,7 @@ public class TransactionService {
 
         TransactionEntity entity = new TransactionEntity();
         entity.setAppointmentId(detailsDto.getAppointmentId());
-        entity.setTransactionPrice(detailsDto.getPrice());
+        entity.setTransactionPrice(orderPrice);
 
         entity.setTransactionId(razorpayOrderId);
         entity.setTransactionCode("REQ_" + System.currentTimeMillis());
@@ -240,7 +289,7 @@ public class TransactionService {
             Long candidateCategoryId = appointment.getSupportId();
             if (candidateCategoryId == null && appointment.getDoctorId() != null) {
                 List<Long> serviceCategoryIds = jdbcTemplate.queryForList(
-                        "SELECT support_category_id FROM doctor_service WHERE doctor_id = ? AND status = 1 AND support_category_id IS NOT NULL ORDER BY id ASC LIMIT 1",
+                        "SELECT suport_category_id FROM doctor_services WHERE doctor_id = ? AND status = 1 AND suport_category_id IS NOT NULL ORDER BY id ASC LIMIT 1",
                         Long.class,
                         appointment.getDoctorId()
                 );

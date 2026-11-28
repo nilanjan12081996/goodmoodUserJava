@@ -21,6 +21,12 @@ public class OtpService {
 
      @Transactional
      public Integer otpGenerate(Long id){
+        UserEntity user = doctorRepository.findById(id).orElse(null);
+        if (user != null && Boolean.TRUE.equals(user.getIsTester())) {
+            LocalDateTime time = LocalDateTime.now().plusMinutes(60);
+            doctorRepository.updateOtp(id, 0, time);
+            return 0;
+        }
         Integer otp = new Random().nextInt(900000) + 100000;
         LocalDateTime time = LocalDateTime.now().plusMinutes(5);
         doctorRepository.updateOtp(id,otp,time);
@@ -36,6 +42,11 @@ public class OtpService {
         UserEntity doc = doctorRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        if (Boolean.TRUE.equals(doc.getIsTester()) && Integer.valueOf(0).equals(otp)) {
+            doctorRepository.updateOtp(id, null, null);
+            return UserMapper.toDto(doc);
+        }
+
         if (doc.getOtp() == null || !doc.getOtp().equals(otp)) {
             throw new RuntimeException("Invalid OTP. Please enter the correct 6-digit code.");
         }
@@ -50,6 +61,12 @@ public class OtpService {
 
      @Transactional
      public Integer generateEmailOtp(Long id) {
+         UserEntity user = doctorRepository.findById(id).orElse(null);
+         if (user != null && Boolean.TRUE.equals(user.getIsTester())) {
+             LocalDateTime time = LocalDateTime.now().plusMinutes(60);
+             doctorRepository.updateEmailOtp(id, 0, time);
+             return 0;
+         }
          Integer otp = new Random().nextInt(900000) + 100000;
          LocalDateTime time = LocalDateTime.now().plusMinutes(5);
          doctorRepository.updateEmailOtp(id, otp, time);
@@ -60,6 +77,11 @@ public class OtpService {
      public boolean verifyEmailOtp(Long id, Integer otp) {
          UserEntity doc = doctorRepository.findById(id)
                  .orElseThrow(() -> new RuntimeException("User not found with ID: " + id));
+
+         if (Boolean.TRUE.equals(doc.getIsTester()) && Integer.valueOf(0).equals(otp)) {
+             doctorRepository.updateEmailVerified(id, true);
+             return true;
+         }
 
          if (doc.getEmailOtp() == null || !doc.getEmailOtp().equals(otp)) {
              throw new RuntimeException("Invalid OTP");

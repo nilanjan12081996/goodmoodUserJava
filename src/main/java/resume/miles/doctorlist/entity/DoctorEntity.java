@@ -62,4 +62,7 @@ public class DoctorEntity {
 
     @Column(name = "fcm_token", columnDefinition = "TEXT")
     private String fcmToken;
+
+    @Column(name = "is_tester")
+    private Boolean isTester;
 }
