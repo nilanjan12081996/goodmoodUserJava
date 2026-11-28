@@ -37,6 +37,7 @@ public class PaymentSchemaInitializer {
         ensureColumn("transaction_history", "main_category_id", "BIGINT NULL");
         ensureColumn("transaction_history", "main_category_name", "VARCHAR(255) NULL");
         ensureColumn("transaction_history", "settlement_mode", "VARCHAR(50) NULL");
+        ensureColumn("transaction_history", "settlement_destination", "VARCHAR(255) NULL");
         ensureColumn("transaction_history", "settlement_utr", "VARCHAR(255) NULL");
         ensureColumn("transaction_history", "settled_at", "DATETIME NULL");
         ensureColumn("transaction_history", "refund_id", "VARCHAR(255) NULL");
@@ -50,8 +51,41 @@ public class PaymentSchemaInitializer {
         ensureColumn("doctor_appointments", "doctor_joined_at", "DATETIME NULL");
         ensureColumn("doctor_appointments", "patient_joined", "TINYINT NOT NULL DEFAULT 0");
         ensureColumn("doctor_appointments", "patient_joined_at", "DATETIME NULL");
+        ensureColumn("doctor_appointments", "doctor_call_attempts", "INT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "doctor_last_call_at", "DATETIME NULL");
+        ensureColumn("doctor_appointments", "doctor_late_minutes", "INT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "patient_online", "TINYINT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "patient_first_online_at", "DATETIME NULL");
+        ensureColumn("doctor_appointments", "patient_last_online_at", "DATETIME NULL");
+        ensureColumn("doctor_appointments", "patient_ready_pings", "INT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "total_talk_seconds", "INT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "connected_segments", "INT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "patient_declined_count", "INT NOT NULL DEFAULT 0");
+        ensureColumn("doctor_appointments", "last_end_reason", "VARCHAR(60) NULL");
+        ensureColumn("doctor_appointments", "last_ended_by", "VARCHAR(30) NULL");
+
+        ensureCallEventsTable();
 
         syncRazorpayKeysToSystemSettingsIfMissing();
+    }
+
+    private void ensureCallEventsTable() {
+        try {
+            jdbcTemplate.execute("""
+                    CREATE TABLE IF NOT EXISTS `appointment_call_events` (
+                      `id` BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                      `appointment_id` BIGINT NOT NULL,
+                      `actor` VARCHAR(20) NOT NULL,
+                      `event_type` VARCHAR(50) NOT NULL,
+                      `duration_seconds` INT NULL,
+                      `note` VARCHAR(500) NULL,
+                      `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      INDEX `idx_appt_call_events_appt` (`appointment_id`)
+                    )
+                    """);
+        } catch (Exception e) {
+            log.warn("Could not ensure appointment_call_events table: {}", e.getMessage());
+        }
     }
 
     private void ensureColumn(String tableName, String columnName, String columnDefinition) {
