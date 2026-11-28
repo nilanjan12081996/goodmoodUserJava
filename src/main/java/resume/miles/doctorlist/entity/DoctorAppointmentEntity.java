@@ -66,4 +66,18 @@ public class DoctorAppointmentEntity {
     @Column(name = "is_complete")
     @Builder.Default
     private Integer isComplete = 0;
+
+    @Column(name = "doctor_joined")
+    @Builder.Default
+    private Integer doctorJoined = 0;
+
+    @Column(name = "doctor_joined_at")
+    private LocalDateTime doctorJoinedAt;
+
+    @Column(name = "patient_joined")
+    @Builder.Default
+    private Integer patientJoined = 0;
+
+    @Column(name = "patient_joined_at")
+    private LocalDateTime patientJoinedAt;
 }

@@ -7,6 +7,7 @@ import com.razorpay.Utils;
 import lombok.RequiredArgsConstructor;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -27,7 +28,9 @@ import resume.miles.payment.repository.TransactionRepository;
 import resume.miles.payment.specification.TransactionSpecification;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -45,6 +48,7 @@ public class TransactionService {
     private final UserRepository userRepository;
     private final FcmService fcmService;
     private final resume.miles.doctorlist.service.AppointmentEmailService appointmentEmailService;
+    private final JdbcTemplate jdbcTemplate;
 
     @Value("${razorpay.key.id}")
     private String razorpayKeyId;
@@ -90,6 +94,7 @@ public class TransactionService {
         entity.setTransactionCode("REQ_" + System.currentTimeMillis());
         entity.setStatus(1);
         entity.setTransactionStatus("PENDING");
+        entity.setIsPaid(0);
 
         return fristSave(entity);
     }
@@ -133,7 +138,10 @@ public class TransactionService {
             return TransactionMapper.toDto(transaction);
         }
         transaction.setTransactionStatus("SUCCESS");
-        transaction.setIsPaid(1);
+        // isPaid = 0 means unsettled to doctor (customer payment status is tracked via transactionStatus = SUCCESS)
+        if (transaction.getIsPaid() == null) {
+            transaction.setIsPaid(0);
+        }
         transaction.setTransactionCode(verificationDto.getRazorpayPaymentId());
 
         // Confirm the appointment only after payment verification succeeds
@@ -143,6 +151,9 @@ public class TransactionService {
         if (appointment != null) {
             appointment.setStatus(1L);
             doctorAppointmentRepository.save(appointment);
+
+            // Lock in commission strictly from the Main Category (Mental Health Expert / Therapies)
+            applyMainCategoryCommission(transaction, appointment);
 
             try {
                 doctorRepository.findById(appointment.getDoctorId()).ifPresent(doctor -> {
@@ -195,11 +206,13 @@ public class TransactionService {
 
             String statusDesc = txn.getTransactionStatus();
             if ("SUCCESS".equalsIgnoreCase(statusDesc)) {
-                statusDesc = "Paid via UPI";
+                statusDesc = "Paid via Razorpay";
+            } else if ("REFUNDED".equalsIgnoreCase(statusDesc)) {
+                statusDesc = "Refunded to original account";
             } else if ("PENDING".equalsIgnoreCase(statusDesc)) {
                 statusDesc = "Processing payment";
             } else if ("FAILED".equalsIgnoreCase(statusDesc)) {
-                statusDesc = "Payment failed (UPI)";
+                statusDesc = "Payment failed";
             }
 
             return UserTransactionHistoryDto.builder()
@@ -220,5 +233,84 @@ public class TransactionService {
                 .build();
 
         return cread;
+    }
+
+    private void applyMainCategoryCommission(TransactionEntity transaction, DoctorAppointmentEntity appointment) {
+        try {
+            Long candidateCategoryId = appointment.getSupportId();
+            if (candidateCategoryId == null && appointment.getDoctorId() != null) {
+                List<Long> serviceCategoryIds = jdbcTemplate.queryForList(
+                        "SELECT support_category_id FROM doctor_service WHERE doctor_id = ? AND status = 1 AND support_category_id IS NOT NULL ORDER BY id ASC LIMIT 1",
+                        Long.class,
+                        appointment.getDoctorId()
+                );
+                if (!serviceCategoryIds.isEmpty()) {
+                    candidateCategoryId = serviceCategoryIds.get(0);
+                } else {
+                    List<Long> mapCategoryIds = jdbcTemplate.queryForList(
+                            "SELECT support_id FROM doctorsupportmaps WHERE doctor_id = ? AND status = 1 AND support_id IS NOT NULL ORDER BY id ASC LIMIT 1",
+                            Long.class,
+                            appointment.getDoctorId()
+                    );
+                    if (!mapCategoryIds.isEmpty()) {
+                        candidateCategoryId = mapCategoryIds.get(0);
+                    }
+                }
+            }
+
+            Long rootCategoryId = null;
+            String rootCategoryName = null;
+
+            if (candidateCategoryId != null) {
+                List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                        "SELECT id, name, parent_id FROM supportcategories WHERE id = ? LIMIT 1",
+                        candidateCategoryId
+                );
+                if (!rows.isEmpty()) {
+                    Map<String, Object> row = rows.get(0);
+                    Object parentObj = row.get("parent_id");
+                    if (parentObj != null && ((Number) parentObj).longValue() > 0) {
+                        Long parentId = ((Number) parentObj).longValue();
+                        List<Map<String, Object>> parentRows = jdbcTemplate.queryForList(
+                                "SELECT id, name FROM supportcategories WHERE id = ? LIMIT 1",
+                                parentId
+                        );
+                        if (!parentRows.isEmpty()) {
+                            rootCategoryId = ((Number) parentRows.get(0).get("id")).longValue();
+                            rootCategoryName = String.valueOf(parentRows.get(0).get("name"));
+                        } else {
+                            rootCategoryId = parentId;
+                        }
+                    } else {
+                        rootCategoryId = ((Number) row.get("id")).longValue();
+                        rootCategoryName = String.valueOf(row.get("name"));
+                    }
+                }
+            }
+
+            BigDecimal pct = BigDecimal.ZERO;
+            if (rootCategoryId != null) {
+                List<BigDecimal> charges = jdbcTemplate.queryForList(
+                        "SELECT CAST(charge AS DECIMAL(5,2)) FROM `support-platform-charges` WHERE suport_category = ? AND status = 1 ORDER BY id DESC LIMIT 1",
+                        BigDecimal.class,
+                        rootCategoryId
+                );
+                if (!charges.isEmpty() && charges.get(0) != null) {
+                    pct = charges.get(0);
+                }
+            }
+
+            BigDecimal gross = transaction.getTransactionPrice() != null ? transaction.getTransactionPrice() : BigDecimal.ZERO;
+            BigDecimal commissionAmt = gross.multiply(pct).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+            BigDecimal netPayable = gross.subtract(commissionAmt).max(BigDecimal.ZERO);
+
+            transaction.setMainCategoryId(rootCategoryId);
+            transaction.setMainCategoryName(rootCategoryName);
+            transaction.setCommissionPercentage(pct);
+            transaction.setCommissionAmount(commissionAmt);
+            transaction.setDoctorPayableAmount(netPayable);
+        } catch (Exception e) {
+            System.err.println("Could not compute main category commission on verifyPayment: " + e.getMessage());
+        }
     }
 }

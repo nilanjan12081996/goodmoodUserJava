@@ -48,6 +48,42 @@ public class TransactionEntity {
     @Column(name = "is_paid")
     private Integer isPaid;
 
+    @Column(name = "commission_percentage")
+    private BigDecimal commissionPercentage;
+
+    @Column(name = "commission_amount")
+    private BigDecimal commissionAmount;
+
+    @Column(name = "doctor_payable_amount")
+    private BigDecimal doctorPayableAmount;
+
+    @Column(name = "main_category_id")
+    private Long mainCategoryId;
+
+    @Column(name = "main_category_name")
+    private String mainCategoryName;
+
+    @Column(name = "settlement_mode")
+    private String settlementMode;
+
+    @Column(name = "settlement_utr")
+    private String settlementUtr;
+
+    @Column(name = "settled_at")
+    private LocalDateTime settledAt;
+
+    @Column(name = "refund_id")
+    private String refundId;
+
+    @Column(name = "refund_amount")
+    private BigDecimal refundAmount;
+
+    @Column(name = "refund_reason")
+    private String refundReason;
+
+    @Column(name = "refunded_at")
+    private LocalDateTime refundedAt;
+
     public Integer getIsPaid() {
         return isPaid;
     }
