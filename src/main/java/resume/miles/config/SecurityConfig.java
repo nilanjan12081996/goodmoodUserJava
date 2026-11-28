@@ -4,6 +4,7 @@ package resume.miles.config;
 import java.util.Arrays;
 import java.util.List;
 
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
@@ -70,6 +71,13 @@ public class SecurityConfig {
                 )
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) -> {
+                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                            response.setContentType("application/json");
+                            response.getWriter().write("{\"status\":false,\"statusCode\":401,\"code\":\"SESSION_EXPIRED\",\"message\":\"Session expired. Please login again.\"}");
+                        })
                 )
                 // Remove authenticationProvider - not needed for JWT-only validation
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

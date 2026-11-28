@@ -25,6 +25,10 @@ public class JwtUtil {
     @Value("${jwt.expiration}")
     private Long expiration;
 
+    // Default 10 years for mobile users so sessions stay logged in unless explicitly signed out or revoked
+    @Value("${jwt.mobile.expiration:315360000000}")
+    private Long mobileExpiration;
+
     public Claims extractAllClaims(String token) {
         return Jwts
                 .parser()
@@ -67,16 +71,21 @@ public class JwtUtil {
             claims.put("isdeleted",doctorDto.getIsDeleted());
             claims.put("tokenType", "USER");
             claims.put("role", "USER");
-        return createToken(claims, doctorDto.getMobile());
+        return createToken(claims, doctorDto.getMobile(), mobileExpiration);
     }
 
     // 2. Helper method to build the token
     private String createToken(Map<String, Object> claims, String subject) {
+        return createToken(claims, subject, expiration);
+    }
+
+    private String createToken(Map<String, Object> claims, String subject, Long ttlMillis) {
+        long effectiveTtl = (ttlMillis != null && ttlMillis > 0) ? ttlMillis : 315360000000L;
         return Jwts.builder()
                 .claims(claims)                   // Set extra claims
                 .subject(subject)                 // Set the "sub" (username)
                 .issuedAt(new Date(System.currentTimeMillis())) // "iat"
-                .expiration(new Date(System.currentTimeMillis() + expiration)) // "exp"
+                .expiration(new Date(System.currentTimeMillis() + effectiveTtl)) // "exp"
                 .signWith(getSignKey())           // Sign with your secret key
                 .compact();
     }
