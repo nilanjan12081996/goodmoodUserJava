@@ -18,4 +18,5 @@ public class TransactionDto {
     private BigDecimal transactionPrice;
     private Integer status;
     private String transactionStatus;
+    private String razorpayKeyId;
 }

@@ -159,6 +159,7 @@ public class TransactionService {
                 .transactionPrice(savedEntity.getTransactionPrice())
                 .status(savedEntity.getStatus())
                 .transactionStatus(savedEntity.getTransactionStatus())
+                .razorpayKeyId(razorpayKeyId)
                 .build();
 
         return dto;
