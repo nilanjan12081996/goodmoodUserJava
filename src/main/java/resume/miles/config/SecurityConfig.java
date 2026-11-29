@@ -22,6 +22,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import lombok.RequiredArgsConstructor;
+import resume.miles.systemsetting.service.SystemSettingService;
 
 @Configuration
 @EnableWebSecurity
@@ -30,6 +31,7 @@ import lombok.RequiredArgsConstructor;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
+    private final SystemSettingService systemSettingService;
     // Remove UserDetailsService dependency - not needed!
 
     @Bean
@@ -80,7 +82,8 @@ public class SecurityConfig {
                         })
                 )
                 // Remove authenticationProvider - not needed for JWT-only validation
-                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(new MaintenanceFilter(systemSettingService), JwtAuthenticationFilter.class);
 
         return http.build();
     }
