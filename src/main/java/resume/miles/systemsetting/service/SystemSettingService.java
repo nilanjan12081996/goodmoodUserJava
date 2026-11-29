@@ -15,32 +15,50 @@ public class SystemSettingService {
     public static final String KEY_CUSTOMER_APP_MAINTENANCE = "customer_app_maintenance";
     public static final String KEY_MAINTENANCE_MESSAGE = "maintenance_message";
     public static final String KEY_MAINTENANCE_TITLE = "maintenance_title";
+    private static final long MAINTENANCE_CACHE_TTL_MS = 5000L;
 
     private final SystemSettingRepository settingRepository;
     private final UserRepository userRepository;
+
+    private record MaintenanceSnapshot(boolean enabled, String title, String message, long expiresAtMs) {}
+    private volatile MaintenanceSnapshot cachedMaintenanceSnapshot = null;
 
     public SystemSettingService(SystemSettingRepository settingRepository, UserRepository userRepository) {
         this.settingRepository = settingRepository;
         this.userRepository = userRepository;
     }
 
-    public boolean isMaintenanceMode() {
-        return settingRepository.findBySettingKey(KEY_CUSTOMER_APP_MAINTENANCE)
+    private MaintenanceSnapshot getMaintenanceSnapshot() {
+        long now = System.currentTimeMillis();
+        MaintenanceSnapshot snapshot = cachedMaintenanceSnapshot;
+        if (snapshot != null && now < snapshot.expiresAtMs()) {
+            return snapshot;
+        }
+        boolean enabled = settingRepository.findBySettingKey(KEY_CUSTOMER_APP_MAINTENANCE)
                 .map(setting -> "true".equalsIgnoreCase(setting.getSettingValue()))
                 .orElse(false);
-    }
-
-    public String getMaintenanceMessage() {
-        return settingRepository.findBySettingKey(KEY_MAINTENANCE_MESSAGE)
+        String message = settingRepository.findBySettingKey(KEY_MAINTENANCE_MESSAGE)
                 .map(SystemSettingEntity::getSettingValue)
                 .orElse("Good Mood is currently under scheduled maintenance. Please check back shortly.");
-    }
-
-    public String getMaintenanceTitle() {
-        return settingRepository.findBySettingKey(KEY_MAINTENANCE_TITLE)
+        String title = settingRepository.findBySettingKey(KEY_MAINTENANCE_TITLE)
                 .map(SystemSettingEntity::getSettingValue)
                 .filter(v -> !v.trim().isEmpty())
                 .orElse("Under Maintenance");
+        MaintenanceSnapshot refreshed = new MaintenanceSnapshot(enabled, title, message, now + MAINTENANCE_CACHE_TTL_MS);
+        cachedMaintenanceSnapshot = refreshed;
+        return refreshed;
+    }
+
+    public boolean isMaintenanceMode() {
+        return getMaintenanceSnapshot().enabled();
+    }
+
+    public String getMaintenanceMessage() {
+        return getMaintenanceSnapshot().message();
+    }
+
+    public String getMaintenanceTitle() {
+        return getMaintenanceSnapshot().title();
     }
 
     @Transactional
@@ -62,6 +80,7 @@ public class SystemSettingService {
             msgSetting.setSettingValue(message.trim());
             settingRepository.save(msgSetting);
         }
+        cachedMaintenanceSnapshot = null;
     }
 
     public boolean isTesterMobile(String mobile) {
