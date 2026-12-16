@@ -77,7 +77,15 @@ public class PaymentSchemaInitializer {
         final String testMobile = "9999900001";
         final String testEmail = "playtest.user@goodmood.solutions";
         final String testUsername = "playtest_user";
+        final String testAvatar = "https://newadminapigoodmood.goodmood.solutions/uploads/image/supportcategory/1795875273790.jpg";
         try {
+            Integer existingByEmail = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM users WHERE email = ? AND mobile <> ?",
+                    Integer.class,
+                    testEmail, testMobile
+            );
+            String emailToUse = (existingByEmail != null && existingByEmail > 0) ? null : testEmail;
+
             Integer existingByMobile = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM users WHERE mobile = ?",
                     Integer.class,
@@ -85,17 +93,19 @@ public class PaymentSchemaInitializer {
             );
             if (existingByMobile != null && existingByMobile > 0) {
                 jdbcTemplate.update(
-                        "UPDATE users SET is_tester = 1, status = 1, is_deleted = 0 WHERE mobile = ?",
-                        testMobile
+                        "UPDATE users SET is_tester = 1, status = 1, is_deleted = 0, email_verified = 1, " +
+                                "f_name = CASE WHEN f_name IS NULL OR TRIM(f_name) = '' THEN 'Google' ELSE f_name END, " +
+                                "l_name = CASE WHEN l_name IS NULL OR TRIM(l_name) = '' THEN 'Reviewer' ELSE l_name END, " +
+                                "email = CASE WHEN (email IS NULL OR TRIM(email) = '') AND ? IS NOT NULL THEN ? ELSE email END, " +
+                                "gender = COALESCE(gender, 1), " +
+                                "date_of_birth = COALESCE(date_of_birth, '1995-01-15'), " +
+                                "avatar = CASE WHEN avatar IS NULL OR TRIM(avatar) = '' THEN ? ELSE avatar END, " +
+                                "updated_at = NOW() " +
+                                "WHERE mobile = ?",
+                        emailToUse, emailToUse, testAvatar, testMobile
                 );
                 return;
             }
-            Integer existingByEmail = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM users WHERE email = ?",
-                    Integer.class,
-                    testEmail
-            );
-            String emailToUse = (existingByEmail != null && existingByEmail > 0) ? null : testEmail;
             Integer existingByUsername = jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM users WHERE username = ?",
                     Integer.class,
@@ -105,9 +115,9 @@ public class PaymentSchemaInitializer {
                     ? ("goodmood_" + testMobile)
                     : testUsername;
             jdbcTemplate.update(
-                    "INSERT INTO users (f_name, l_name, username, email, mobile, email_verified, status, is_deleted, is_tester, created_at, updated_at) " +
-                            "VALUES (?, ?, ?, ?, ?, 1, 1, 0, 1, NOW(), NOW())",
-                    "Google", "Reviewer", usernameToUse, emailToUse, testMobile
+                    "INSERT INTO users (f_name, l_name, username, email, mobile, avatar, gender, date_of_birth, email_verified, status, is_deleted, is_tester, created_at, updated_at) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, 1, '1995-01-15', 1, 1, 0, 1, NOW(), NOW())",
+                    "Google", "Reviewer", usernameToUse, emailToUse, testMobile, testAvatar
             );
             log.info("Seeded default Google Play test user account: {}", testMobile);
         } catch (Exception e) {
